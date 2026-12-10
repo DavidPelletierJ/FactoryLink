@@ -129,13 +129,14 @@ FFLCatalog::FClassInfo FFLCatalog::Classify(UClass* Class)
 		Info.Special = EFLSpecial::SpaceElevator;
 		Info.Category = EFLCategory::Other;
 	}
-	else if (Name.Contains(TEXT("Workshop")) && Class->IsChildOf(AFGBuildableFactory::StaticClass()))
+	// The Craft Bench (Build_WorkBench, and Build_WorkBenchIntegrated inside the HUB) and the Equipment Workshop
+	// (Build_Workshop) are plain buildables with a work bench component, not factories.
+	else if (Name.StartsWith(TEXT("Build_Workshop")))
 	{
 		Info.Special = EFLSpecial::Workshop;
 		Info.Category = EFLCategory::Other;
 	}
-	else if (Class->IsChildOf(AFGBuildableAutomatedWorkBench::StaticClass())
-		|| (Name.Contains(TEXT("WorkBench")) && Class->IsChildOf(AFGBuildableFactory::StaticClass())))
+	else if (Class->IsChildOf(AFGBuildableAutomatedWorkBench::StaticClass()) || Name.StartsWith(TEXT("Build_WorkBench")))
 	{
 		Info.Special = EFLSpecial::CraftBench;
 		Info.Category = EFLCategory::Other;

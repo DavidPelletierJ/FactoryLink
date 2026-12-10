@@ -226,72 +226,147 @@ private:
 
 namespace FLLook
 {
-	constexpr int32 MaxItemsShown = 7;
 	/** Storage groups add up every container's slots, so they update less often than other rows. */
 	constexpr double GroupContentsSeconds = 2.0;
+	/** Width kept for "123 / 4,800 slots" at the end of a storage row. */
+	constexpr float SlotsTextWidth = 120.f;
 
-	/** Signature of a contents list, to rebuild its icons only when something changed. */
-	FString ContentsSignature(const TArray<FFLItemCount>& Items, int32 UsedSlots)
+	/** "1,234", "99.5k", "3.92M" (exact numbers are in the tooltip). */
+	FText FormatCompact(float Value)
 	{
-		FString Signature = FString::FromInt(UsedSlots);
-		for (const FFLItemCount& Entry : Items)
+		FNumberFormattingOptions Options;
+		Options.MinimumFractionalDigits = 0;
+		if (Value >= 1000000.f)
 		{
-			Signature += FString::Printf(TEXT("|%p:%d"), Entry.Item, FMath::RoundToInt(Entry.Count * 10.f));
+			Options.MaximumFractionalDigits = Value >= 100000000.f ? 0 : (Value >= 10000000.f ? 1 : 2);
+			return FText::Format(LOCTEXT("Millions", "{0}M"), FText::AsNumber(Value / 1000000.f, &Options));
 		}
-		return Signature;
-	}
-
-	/** Fills Box with the biggest items (icon and amount), and returns the whole list for a tooltip. */
-	FText FillContents(SHorizontalBox& Box, const TArray<FFLItemCount>& Items, SFLPanel& Panel)
-	{
-		Box.ClearChildren();
-		const FStyles& S = Get();
-		TArray<FString> Lines;
-		for (int32 Index = 0; Index < Items.Num(); ++Index)
+		if (Value >= 10000.f)
 		{
-			const FFLItemCount& Entry = Items[Index];
-			const TSubclassOf<UFGItemDescriptor> Item(Entry.Item);
-			const FText Amount = FFLCatalog::IsFluidItem(Entry.Item)
-				? FText::Format(LOCTEXT("FluidAmount", "{0} m³"), FFLCatalog::FormatRate(Entry.Count))
-				: FText::AsNumber(FMath::RoundToInt(Entry.Count));
-			Lines.Add(FString::Printf(TEXT("%s: %s"), *UFGItemDescriptor::GetItemName(Item).ToString(), *Amount.ToString()));
-			if (Index >= MaxItemsShown)
-			{
-				continue;
-			}
-			Box.AddSlot().AutoWidth().VAlign(VAlign_Center).Padding(0.f, 0.f, 12.f, 0.f)
+			Options.MaximumFractionalDigits = Value >= 100000.f ? 0 : 1;
+			return FText::Format(LOCTEXT("Thousands", "{0}k"), FText::AsNumber(Value / 1000.f, &Options));
+		}
+		Options.MaximumFractionalDigits = Value < 10.f ? 1 : 0;
+		return FText::AsNumber(Value, &Options);
+	}
+}
+
+/**
+ * What a container (or a group of them) holds: the biggest items as icon + amount. Its widgets are made once and only
+ * their icon and text change, so the numbers update without the row being rebuilt.
+ */
+class SFLContents : public SCompoundWidget
+{
+public:
+	SLATE_BEGIN_ARGS(SFLContents) : _MaxShown(5) {}
+		SLATE_ARGUMENT(int32, MaxShown)
+	SLATE_END_ARGS()
+
+	void Construct(const FArguments& InArgs)
+	{
+		const FLLook::FStyles& S = FLLook::Get();
+		Entries.SetNum(FMath::Max(InArgs._MaxShown, 1));
+		TSharedRef<SHorizontalBox> Box = SNew(SHorizontalBox);
+		for (int32 Index = 0; Index < Entries.Num(); ++Index)
+		{
+			Box->AddSlot().AutoWidth().VAlign(VAlign_Center).Padding(0.f, 0.f, 12.f, 0.f)
 			[
 				SNew(SHorizontalBox)
+				.Visibility_Lambda([this, Index]() { return Index < NumShown ? EVisibility::Visible : EVisibility::Collapsed; })
 				+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center)
 				[
 					SNew(SBox).WidthOverride(22.f).HeightOverride(22.f)
 					[
-						SNew(SImage).Image(Panel.GetIconBrush(UFGItemDescriptor::GetSmallIcon(Item)))
+						SNew(SImage).Image_Lambda([this, Index]() { return Entries[Index].Brush; })
 					]
 				]
 				+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center).Padding(4.f, 0.f, 0.f, 0.f)
 				[
-					Text(Amount, S.SmallFont, TextColor)
+					SNew(STextBlock).Font(S.SmallFont).ColorAndOpacity(FSlateColor(FLLook::TextColor))
+					.Text_Lambda([this, Index]() { return Entries[Index].Amount; })
 				]
 			];
 		}
-		if (Items.Num() > MaxItemsShown)
-		{
-			Box.AddSlot().AutoWidth().VAlign(VAlign_Center)
-			[
-				Text(FText::Format(LOCTEXT("MoreItems", "+{0} more"), FText::AsNumber(Items.Num() - MaxItemsShown)), S.SmallFont, Muted)
-			];
-		}
-		if (Items.Num() == 0)
-		{
-			Box.AddSlot().AutoWidth().VAlign(VAlign_Center)
-			[
-				Text(LOCTEXT("Empty", "Empty"), S.SmallFont, Muted)
-			];
-			return FText::GetEmpty();
-		}
-		return FText::FromString(FString::Join(Lines, TEXT("\n")));
+		Box->AddSlot().AutoWidth().VAlign(VAlign_Center)
+		[
+			SNew(STextBlock).Font(S.SmallFont).ColorAndOpacity(FSlateColor(FLLook::Muted))
+			.Text_Lambda([this]() { return ExtraText; })
+		];
+
+		ChildSlot
+		[
+			Box
+		];
+		// Never draw past its column, whatever the numbers.
+		SetClipping(EWidgetClipping::ClipToBounds);
+		SetToolTipText(TAttribute<FText>::CreateSP(this, &SFLContents::GetTip));
 	}
+
+	void SetItems(const TArray<FFLItemCount>& Items, SFLPanel& Panel);
+
+	FText GetTip() const { return Tip; }
+
+private:
+	struct FEntry
+	{
+		const FSlateBrush* Brush = nullptr;
+		FText Amount;
+	};
+	TArray<FEntry> Entries;
+	int32 NumShown = 0;
+	FText ExtraText;
+	FText Tip;
+	FString Signature;
+	bool bFilled = false;
+};
+
+void SFLContents::SetItems(const TArray<FFLItemCount>& Items, SFLPanel& Panel)
+{
+	FString NewSignature;
+	for (const FFLItemCount& Entry : Items)
+	{
+		NewSignature += FString::Printf(TEXT("%p:%d|"), Entry.Item, FMath::RoundToInt(Entry.Count * 10.f));
+	}
+	if (bFilled && NewSignature == Signature)
+	{
+		return;
+	}
+	bFilled = true;
+	Signature = NewSignature;
+
+	NumShown = FMath::Min(Items.Num(), Entries.Num());
+	TArray<FString> Lines;
+	Lines.Reserve(Items.Num());
+	for (int32 Index = 0; Index < Items.Num(); ++Index)
+	{
+		const TSubclassOf<UFGItemDescriptor> Item(Items[Index].Item);
+		const float Count = Items[Index].Count;
+		const bool bFluid = FFLCatalog::IsFluidItem(Items[Index].Item);
+		if (Index < NumShown)
+		{
+			Entries[Index].Brush = Panel.GetIconBrush(UFGItemDescriptor::GetSmallIcon(Item));
+			Entries[Index].Amount = bFluid
+				? FText::Format(LOCTEXT("FluidAmountShort", "{0} m³"), FLLook::FormatCompact(Count))
+				: FLLook::FormatCompact(Count);
+		}
+		const FText Exact = bFluid
+			? FText::Format(LOCTEXT("FluidAmount", "{0} m³"), FFLCatalog::FormatRate(Count))
+			: FText::AsNumber(FMath::RoundToInt(Count));
+		Lines.Add(FString::Printf(TEXT("%s: %s"), *UFGItemDescriptor::GetItemName(Item).ToString(), *Exact.ToString()));
+	}
+	if (Items.Num() == 0)
+	{
+		ExtraText = LOCTEXT("Empty", "Empty");
+	}
+	else if (Items.Num() > NumShown)
+	{
+		ExtraText = FText::Format(LOCTEXT("MoreItems", "+{0} more"), FText::AsNumber(Items.Num() - NumShown));
+	}
+	else
+	{
+		ExtraText = FText::GetEmpty();
+	}
+	Tip = FText::FromString(FString::Join(Lines, TEXT("\n")));
 }
 
 // ---------------------------------------------------------------------------------------------------------------------
@@ -365,17 +440,19 @@ public:
 						SNew(SBox)
 						.Visibility(bStorage ? EVisibility::Visible : EVisibility::Collapsed)
 						.WidthOverride(FLLook::StatusWidth + FLLook::ProductivityWidth + FLLook::ClockWidth + FLLook::ValueWidth + FLLook::DistanceWidth)
-						.ToolTipText_Lambda([this]() { return ContentsTip; })
 						[
 							SNew(SHorizontalBox)
 							+ SHorizontalBox::Slot().FillWidth(1.f).VAlign(VAlign_Center)
 							[
-								SAssignNew(ContentsBox, SHorizontalBox)
+								SAssignNew(Contents, SFLContents).MaxShown(6)
 							]
 							+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center).Padding(8.f, 0.f, 0.f, 0.f)
 							[
-								SNew(STextBlock).Font(S.SmallFont).ColorAndOpacity(FSlateColor(FLLook::Muted))
+								SNew(SBox).WidthOverride(FLLook::SlotsTextWidth).HAlign(HAlign_Right)
+								[
+									SNew(STextBlock).Font(S.SmallFont).ColorAndOpacity(FSlateColor(FLLook::Muted))
 								.Text_Lambda([this]() { return ValueText; })
+								]
 							]
 						]
 					]
@@ -489,12 +566,10 @@ private:
 			? FText::Format(LOCTEXT("GroupSlots", "{0} / {1} slots"), FText::AsNumber(Used), FText::AsNumber(Slots))
 			: FText::GetEmpty();
 
-		const FString Signature = FLLook::ContentsSignature(Items, Used);
 		const TSharedPtr<SFLPanel> PanelPtr = Panel.Pin();
-		if (Signature != ContentsSignature && ContentsBox.IsValid() && PanelPtr.IsValid())
+		if (Contents.IsValid() && PanelPtr.IsValid())
 		{
-			ContentsSignature = Signature;
-			ContentsTip = FLLook::FillContents(*ContentsBox, Items, *PanelPtr);
+			Contents->SetItems(Items, *PanelPtr);
 		}
 	}
 
@@ -601,9 +676,7 @@ private:
 	double NextUpdate = 0.0;
 
 	bool bStorage = false;
-	TSharedPtr<SHorizontalBox> ContentsBox;
-	FString ContentsSignature;
-	FText ContentsTip;
+	TSharedPtr<SFLContents> Contents;
 	double NextContentsUpdate = 0.0;
 };
 
@@ -739,17 +812,19 @@ public:
 						SNew(SBox)
 						.Visibility(bStorage ? EVisibility::Visible : EVisibility::Collapsed)
 						.WidthOverride(FLLook::StatusWidth + FLLook::ProductivityWidth + FLLook::ClockWidth + FLLook::ValueWidth)
-						.ToolTipText_Lambda([this]() { return ContentsTip; })
 						[
 							SNew(SHorizontalBox)
 							+ SHorizontalBox::Slot().FillWidth(1.f).VAlign(VAlign_Center)
 							[
-								SAssignNew(ContentsBox, SHorizontalBox)
+								SAssignNew(Contents, SFLContents).MaxShown(5)
 							]
 							+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center).Padding(8.f, 0.f, 0.f, 0.f)
 							[
-								SNew(STextBlock).Font(S.SmallFont).ColorAndOpacity(FSlateColor(FLLook::Muted))
+								SNew(SBox).WidthOverride(FLLook::SlotsTextWidth).HAlign(HAlign_Right)
+								[
+									SNew(STextBlock).Font(S.SmallFont).ColorAndOpacity(FSlateColor(FLLook::Muted))
 								.Text_Lambda([this]() { return ValueText; })
+								]
 							]
 						]
 					]
@@ -838,19 +913,14 @@ private:
 		{
 			DistanceText = FLLook::FormatDistance(FVector::Dist(PanelPtr->GetViewerLocation(), Building->GetActorLocation()));
 		}
-		if (bStorage && ContentsBox.IsValid() && PanelPtr.IsValid())
+		if (bStorage && Contents.IsValid() && PanelPtr.IsValid())
 		{
 			TMap<UClass*, float> Totals;
 			int32 Used = 0, Slots = 0;
 			FFLCatalog::AddContents(Building, Totals, Used, Slots);
 			TArray<FFLItemCount> Items;
 			FFLCatalog::SortContents(Totals, Items);
-			const FString Signature = FLLook::ContentsSignature(Items, Used);
-			if (Signature != ContentsSignature)
-			{
-				ContentsSignature = Signature;
-				ContentsTip = FLLook::FillContents(*ContentsBox, Items, *PanelPtr);
-			}
+			Contents->SetItems(Items, *PanelPtr);
 		}
 	}
 
@@ -862,9 +932,7 @@ private:
 	double NextUpdate = 0.0;
 
 	bool bStorage = false;
-	TSharedPtr<SHorizontalBox> ContentsBox;
-	FString ContentsSignature;
-	FText ContentsTip;
+	TSharedPtr<SFLContents> Contents;
 };
 
 // ---------------------------------------------------------------------------------------------------------------------
