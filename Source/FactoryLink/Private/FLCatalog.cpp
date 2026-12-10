@@ -513,14 +513,14 @@ namespace
 		{
 			Native = Native->GetSuperClass();
 		}
-		UE_LOG(LogFactoryLink, Log, TEXT("Generator %s (native %s): producing=%d load=%.3f capacity=%.1f"),
+		UE_LOG(LogFactoryLink, Verbose, TEXT("Generator %s (native %s): producing=%d load=%.3f capacity=%.1f"),
 			*Generator->GetClass()->GetName(), Native ? *Native->GetName() : TEXT("?"), Generator->IsProducing() ? 1 : 0,
 			Generator->GetLoadPercentage(), Generator->GetPowerProductionCapacity());
 
 		TInlineComponentArray<UFGPowerInfoComponent*> Infos(const_cast<AFGBuildableGenerator*>(Generator));
 		for (const UFGPowerInfoComponent* Info : Infos)
 		{
-			UE_LOG(LogFactoryLink, Log, TEXT("  power info %s%s: connected=%d base=%.2f dynCap=%.2f demand=%.3f regulated=%.2f consumption=%.2f"),
+			UE_LOG(LogFactoryLink, Verbose, TEXT("  power info %s%s: connected=%d base=%.2f dynCap=%.2f demand=%.3f regulated=%.2f consumption=%.2f"),
 				*Info->GetName(), Info == Generator->GetPowerInfo() ? TEXT(" (main)") : TEXT(""), Info->IsConnected() ? 1 : 0,
 				Info->GetBaseProduction(), Info->GetDynamicProductionCapacity(), Info->GetDynamicProductionDemandFactor(),
 				Info->GetRegulatedDynamicProduction(), Info->GetActualConsumption());
@@ -551,7 +551,7 @@ namespace
 			{
 				continue;
 			}
-			UE_LOG(LogFactoryLink, Log, TEXT("  %s.%s = %.3f"), *It->GetOwnerClass()->GetName(), *Name, Value);
+			UE_LOG(LogFactoryLink, Verbose, TEXT("  %s.%s = %.3f"), *It->GetOwnerClass()->GetName(), *Name, Value);
 		}
 	}
 }
