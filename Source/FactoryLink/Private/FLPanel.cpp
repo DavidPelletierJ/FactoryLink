@@ -9,6 +9,7 @@
 #include "Brushes/SlateRoundedBoxBrush.h"
 #include "Engine/Texture2D.h"
 #include "Resources/FGItemDescriptor.h"
+#include "Buildables/FGBuildablePowerStorage.h"
 #include "Framework/Application/SlateApplication.h"
 #include "GameFramework/Pawn.h"
 #include "GameFramework/PlayerController.h"
@@ -589,6 +590,8 @@ private:
 		int32 ProductivityCount = 0;
 		const bool bRates = Group.Category == EFLCategory::Production || Group.Category == EFLCategory::Extraction;
 		bool bPower = false;
+		bool bBattery = false;
+		float Stored = 0.f, StoreCapacity = 0.f;
 
 		for (const TWeakObjectPtr<AFGBuildable>& Member : Group.Members)
 		{
@@ -626,6 +629,12 @@ private:
 				Produced += BuildingProduced;
 				Capacity += BuildingCapacity;
 			}
+			else if (FFLCatalog::GetBatteryCharge(Building, BuildingProduced, BuildingCapacity))
+			{
+				bBattery = true;
+				Stored += BuildingProduced;
+				StoreCapacity += BuildingCapacity;
+			}
 		}
 
 		CountText = FText::Format(LOCTEXT("GroupCount", "x{0}"), FText::AsNumber(Alive));
@@ -640,7 +649,8 @@ private:
 		else
 		{
 			TArray<FString> Parts;
-			const EFLStatus Order[] = { EFLStatus::Running, EFLStatus::Idle, EFLStatus::NoPower, EFLStatus::NoRecipe, EFLStatus::Paused };
+			const EFLStatus Order[] = { EFLStatus::Running, EFLStatus::NoDemand, EFLStatus::Charging, EFLStatus::Discharging, EFLStatus::Full,
+				EFLStatus::Empty, EFLStatus::Idle, EFLStatus::NoPower, EFLStatus::NoRecipe, EFLStatus::Paused };
 			for (const EFLStatus Status : Order)
 			{
 				if (Counts[(int32)Status] > 0)
@@ -663,6 +673,10 @@ private:
 		else if (bPower)
 		{
 			ValueText = FText::Format(LOCTEXT("GroupPower", "{0} of {1} MW"), FFLCatalog::FormatRate(Produced), FFLCatalog::FormatRate(Capacity));
+		}
+		else if (bBattery)
+		{
+			ValueText = FText::Format(LOCTEXT("GroupStored", "{0} / {1} MWh"), FFLCatalog::FormatRate(Stored), FFLCatalog::FormatRate(StoreCapacity));
 		}
 		else
 		{
@@ -1309,6 +1323,11 @@ bool SFLPanel::HoldsMatchingItem(const AFGBuildable* Building) const
 
 bool SFLPanel::IsProblem(const AFGBuildable* Building) const
 {
+	// A battery sitting idle is normal.
+	if (Building->IsA<AFGBuildablePowerStorage>())
+	{
+		return false;
+	}
 	const EFLStatus Status = FFLCatalog::GetStatus(Building);
 	return Status == EFLStatus::Idle || Status == EFLStatus::Paused || Status == EFLStatus::NoPower || Status == EFLStatus::NoRecipe;
 }

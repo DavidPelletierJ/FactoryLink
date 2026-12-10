@@ -40,6 +40,13 @@ enum class EFLStatus : uint8
 	Paused,
 	NoPower,
 	NoRecipe,
+	/** A generator ready to run, but its grid asks nothing of it. */
+	NoDemand,
+	/** Power storage. */
+	Charging,
+	Discharging,
+	Full,
+	Empty,
 	/** Storage, stations and other buildings that don't produce. */
 	None
 };
@@ -101,6 +108,8 @@ public:
 	static float GetRatePerMinute(const AFGBuildable* Building);
 	/** A generator's output and capacity in MW. False for other buildings. */
 	static bool GetGeneratorPower(const AFGBuildable* Building, float& OutProduced, float& OutCapacity);
+	/** Power storage: energy stored and its capacity in MWh. False for other buildings. */
+	static bool GetBatteryCharge(const AFGBuildable* Building, float& OutStored, float& OutCapacity);
 	/**
 	 * Adds what a storage building or fluid buffer holds to Totals, and its slots to the slot counts. False for other
 	 * buildings. (On a multiplayer client the game only sends a container's items while someone has it open.)

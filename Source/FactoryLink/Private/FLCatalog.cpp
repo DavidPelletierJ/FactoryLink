@@ -386,6 +386,17 @@ void FFLCatalog::Build(UWorld* World, const FVector& ViewerLocation, FFLSnapshot
 
 EFLStatus FFLCatalog::GetStatus(const AFGBuildable* Building)
 {
+	if (const AFGBuildablePowerStorage* Battery = Cast<AFGBuildablePowerStorage>(Building))
+	{
+		switch (Battery->GetBatteryStatus())
+		{
+		case EBatteryStatus::BS_PowerIn: return EFLStatus::Charging;
+		case EBatteryStatus::BS_PowerOut: return EFLStatus::Discharging;
+		case EBatteryStatus::BS_IdleFull: return EFLStatus::Full;
+		case EBatteryStatus::BS_IdleEmpty: return EFLStatus::Empty;
+		default: return EFLStatus::Idle;
+		}
+	}
 	const AFGBuildableFactory* Factory = Cast<AFGBuildableFactory>(Building);
 	const bool bProduces = Factory && (Building->IsA<AFGBuildableManufacturer>()
 		|| Building->IsA<AFGBuildableResourceExtractorBase>() || Building->IsA<AFGBuildableGenerator>());
@@ -406,6 +417,15 @@ EFLStatus FFLCatalog::GetStatus(const AFGBuildable* Building)
 	}
 	if (Factory->IsProducing())
 	{
+		// Fuelled and ready, but its grid takes nothing from it (no consumers, or other generators cover them).
+		if (const AFGBuildableGenerator* Generator = Cast<AFGBuildableGenerator>(Factory))
+		{
+			float Produced = 0.f, Capacity = 0.f;
+			if (GetGeneratorPower(Generator, Produced, Capacity) && Produced <= 0.f && Capacity > 0.f)
+			{
+				return EFLStatus::NoDemand;
+			}
+		}
 		return EFLStatus::Running;
 	}
 	if (!Factory->IsA<AFGBuildableGenerator>() && Factory->GetPowerInfo() && !Factory->HasPower())
@@ -559,6 +579,18 @@ bool FFLCatalog::GetGeneratorPower(const AFGBuildable* Building, float& OutProdu
 	return true;
 }
 
+bool FFLCatalog::GetBatteryCharge(const AFGBuildable* Building, float& OutStored, float& OutCapacity)
+{
+	const AFGBuildablePowerStorage* Battery = Cast<AFGBuildablePowerStorage>(Building);
+	if (!Battery)
+	{
+		return false;
+	}
+	OutStored = Battery->GetPowerStore();
+	OutCapacity = Battery->GetPowerStoreCapacity();
+	return true;
+}
+
 bool FFLCatalog::AddContents(const AFGBuildable* Building, TMap<UClass*, float>& Totals, int32& InOutUsedSlots, int32& InOutSlots)
 {
 	if (const AFGBuildablePipeReservoir* Reservoir = Cast<AFGBuildablePipeReservoir>(Building))
@@ -659,6 +691,10 @@ FText FFLCatalog::GetValueText(const AFGBuildable* Building, EFLCategory Categor
 			{
 				return FText::Format(LOCTEXT("Megawatts", "{0} of {1} MW"), FormatRate(Produced), FormatRate(Capacity));
 			}
+			if (GetBatteryCharge(Building, Produced, Capacity))
+			{
+				return FText::Format(LOCTEXT("MegawattHours", "{0} / {1} MWh"), FormatRate(Produced), FormatRate(Capacity));
+			}
 		}
 		return FText::GetEmpty();
 	case EFLCategory::Storage:
@@ -745,6 +781,11 @@ FText FFLCatalog::GetStatusText(EFLStatus Status)
 	case EFLStatus::Paused: return LOCTEXT("StatusPaused", "Paused");
 	case EFLStatus::NoPower: return LOCTEXT("StatusNoPower", "No power");
 	case EFLStatus::NoRecipe: return LOCTEXT("StatusNoRecipe", "No recipe");
+	case EFLStatus::NoDemand: return LOCTEXT("StatusNoDemand", "No demand");
+	case EFLStatus::Charging: return LOCTEXT("StatusCharging", "Charging");
+	case EFLStatus::Discharging: return LOCTEXT("StatusDischarging", "Discharging");
+	case EFLStatus::Full: return LOCTEXT("StatusFull", "Full");
+	case EFLStatus::Empty: return LOCTEXT("StatusEmpty", "Empty");
 	default: return FText::GetEmpty();
 	}
 }
@@ -758,6 +799,11 @@ FLinearColor FFLCatalog::GetStatusColor(EFLStatus Status)
 	case EFLStatus::Paused: return FLinearColor(0.6f, 0.6f, 0.65f);
 	case EFLStatus::NoPower: return FLinearColor(1.f, 0.3f, 0.25f);
 	case EFLStatus::NoRecipe: return FLinearColor(0.6f, 0.6f, 0.65f);
+	case EFLStatus::NoDemand: return FLinearColor(0.45f, 0.7f, 1.f);
+	case EFLStatus::Charging: return FLinearColor(0.35f, 0.85f, 0.35f);
+	case EFLStatus::Discharging: return FLinearColor(1.f, 0.6f, 0.25f);
+	case EFLStatus::Full: return FLinearColor(0.45f, 0.7f, 1.f);
+	case EFLStatus::Empty: return FLinearColor(1.f, 0.3f, 0.25f);
 	default: return FLinearColor(0.7f, 0.7f, 0.7f);
 	}
 }
