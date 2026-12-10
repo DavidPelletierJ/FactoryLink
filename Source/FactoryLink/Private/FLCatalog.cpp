@@ -371,6 +371,11 @@ EFLStatus FFLCatalog::GetStatus(const AFGBuildable* Building)
 
 float FFLCatalog::GetProductivity(const AFGBuildable* Building)
 {
+	// Generators: how much of their capacity the grid is drawing.
+	if (const AFGBuildableGenerator* Generator = Cast<AFGBuildableGenerator>(Building))
+	{
+		return FMath::Clamp(Generator->GetLoadPercentage(), 0.f, 1.f);
+	}
 	const AFGBuildableFactory* Factory = Cast<AFGBuildableFactory>(Building);
 	if (!Factory || !(Factory->IsA<AFGBuildableManufacturer>() || Factory->IsA<AFGBuildableResourceExtractorBase>()))
 	{
@@ -432,9 +437,16 @@ bool FFLCatalog::GetGeneratorPower(const AFGBuildable* Building, float& OutProdu
 	{
 		return false;
 	}
-	const UFGPowerInfoComponent* Power = Generator->GetPowerInfo();
-	OutProduced = Power ? Power->GetBaseProduction() + Power->GetRegulatedDynamicProduction() : 0.f;
 	OutCapacity = Generator->GetPowerProductionCapacity();
+	// The load (0..1) is what the generator's own window shows; the power info's numbers stay 0 for burners.
+	OutProduced = OutCapacity * FMath::Clamp(Generator->GetLoadPercentage(), 0.f, 1.f);
+	if (OutProduced <= 0.f)
+	{
+		if (const UFGPowerInfoComponent* Power = Generator->GetPowerInfo())
+		{
+			OutProduced = Power->GetBaseProduction() + Power->GetRegulatedDynamicProduction();
+		}
+	}
 	return true;
 }
 

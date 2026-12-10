@@ -229,7 +229,9 @@ namespace FLLook
 	/** Storage groups add up every container's slots, so they update less often than other rows. */
 	constexpr double GroupContentsSeconds = 2.0;
 	/** Width kept for "123 / 4,800 slots" at the end of a storage row. */
-	constexpr float SlotsTextWidth = 120.f;
+	constexpr float SlotsTextWidth = 140.f;
+	/** Space between the slot count and the distance column. */
+	constexpr float ColumnGap = 24.f;
 
 	/** "1,234", "99.5k", "3.92M" (exact numbers are in the tooltip). */
 	FText FormatCompact(float Value)
@@ -448,7 +450,7 @@ public:
 							]
 							+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center).Padding(8.f, 0.f, 0.f, 0.f)
 							[
-								SNew(SBox).WidthOverride(FLLook::SlotsTextWidth).HAlign(HAlign_Right)
+								SNew(SBox).WidthOverride(FLLook::SlotsTextWidth).HAlign(HAlign_Right).Padding(0.f, 0.f, FLLook::ColumnGap, 0.f)
 								[
 									SNew(STextBlock).Font(S.SmallFont).ColorAndOpacity(FSlateColor(FLLook::Muted))
 								.Text_Lambda([this]() { return ValueText; })
@@ -820,7 +822,7 @@ public:
 							]
 							+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center).Padding(8.f, 0.f, 0.f, 0.f)
 							[
-								SNew(SBox).WidthOverride(FLLook::SlotsTextWidth).HAlign(HAlign_Right)
+								SNew(SBox).WidthOverride(FLLook::SlotsTextWidth).HAlign(HAlign_Right).Padding(0.f, 0.f, FLLook::ColumnGap, 0.f)
 								[
 									SNew(STextBlock).Font(S.SmallFont).ColorAndOpacity(FSlateColor(FLLook::Muted))
 								.Text_Lambda([this]() { return ValueText; })
@@ -1183,9 +1185,9 @@ TSharedRef<SWidget> SFLPanel::MakeTabs()
 TSharedRef<SWidget> SFLPanel::MakeColumnHeader()
 {
 	const FLLook::FStyles& S = FLLook::Get();
-	auto Column = [&S](const FText& Label, float Width)
+	auto Column = [&S](const FText& Label, float Width, const FText& Tip = FText::GetEmpty())
 	{
-		return SNew(SBox).WidthOverride(Width)[FLLook::Text(Label, S.SmallFont, FLLook::Muted)];
+		return SNew(SBox).WidthOverride(Width).ToolTipText(Tip)[FLLook::Text(Label, S.SmallFont, FLLook::Muted)];
 	};
 	return SNew(SHorizontalBox)
 		+ SHorizontalBox::Slot().FillWidth(1.f).Padding(FLLook::MachineIndent + 8.f, 0.f, 0.f, 0.f)
@@ -1193,8 +1195,9 @@ TSharedRef<SWidget> SFLPanel::MakeColumnHeader()
 			FLLook::Text(LOCTEXT("ColName", "NAME"), S.SmallFont, FLLook::Muted)
 		]
 		+ SHorizontalBox::Slot().AutoWidth()[Column(LOCTEXT("ColStatus", "STATUS"), FLLook::StatusWidth)]
-		+ SHorizontalBox::Slot().AutoWidth()[Column(LOCTEXT("ColProductivity", "PRODUCTIVITY"), FLLook::ProductivityWidth)]
-		+ SHorizontalBox::Slot().AutoWidth()[Column(LOCTEXT("ColClock", "CLOCK"), FLLook::ClockWidth)]
+		+ SHorizontalBox::Slot().AutoWidth()[Column(LOCTEXT("ColProductivity", "PRODUCTIVITY"), FLLook::ProductivityWidth,
+			LOCTEXT("ColProductivityTip", "Machines and extractors: how much of the time they have been working lately (100% = never waiting on inputs or full outputs).\nGenerators: how much of their power the grid is using right now."))]
+		+ SHorizontalBox::Slot().AutoWidth()[Column(LOCTEXT("ColClock", "CLOCK"), FLLook::ClockWidth, LOCTEXT("ColClockTip", "Clock speed (overclocking or underclocking)"))]
 		+ SHorizontalBox::Slot().AutoWidth()[Column(LOCTEXT("ColValue", "OUTPUT / CONTENTS"), FLLook::ValueWidth)]
 		+ SHorizontalBox::Slot().AutoWidth()[Column(LOCTEXT("ColDistance", "DISTANCE"), FLLook::DistanceWidth)]
 		+ SHorizontalBox::Slot().AutoWidth()[SNew(SSpacer).Size(FVector2D(FLLook::ActionsWidth + 16.f, 1.f))];
