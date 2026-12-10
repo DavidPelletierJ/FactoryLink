@@ -188,6 +188,48 @@ FFLCatalog::FClassInfo FFLCatalog::Classify(UClass* Class)
 	return Info;
 }
 
+namespace
+{
+	/**
+	 * The HUB's built-in parts (its burners, storage box, Craft Bench and terminal) are never built on their own, so
+	 * they have no icon: borrow the one of the stand-alone building (or of the HUB itself).
+	 */
+	UTexture2D* GetFallbackIcon(const UClass* BuildingClass)
+	{
+		static const TCHAR* const Fallbacks[][2] =
+		{
+			{ TEXT("Build_GeneratorIntegratedBiomass"), TEXT("/Game/FactoryGame/Buildable/Factory/GeneratorBiomass/Desc_GeneratorBiomass_Automated.Desc_GeneratorBiomass_Automated_C") },
+			{ TEXT("Build_StorageIntegrated"), TEXT("/Game/FactoryGame/Buildable/Factory/StoragePlayer/Desc_StoragePlayer.Desc_StoragePlayer_C") },
+			{ TEXT("Build_WorkBenchIntegrated"), TEXT("/Game/FactoryGame/Buildable/Factory/WorkBench/Desc_WorkBench.Desc_WorkBench_C") },
+			{ TEXT("Build_HubTerminal"), TEXT("/Game/FactoryGame/Buildable/Factory/TradingPost/Desc_TradingPost.Desc_TradingPost_C") },
+		};
+		static TMap<const UClass*, TWeakObjectPtr<UTexture2D>> Cache;
+		if (const TWeakObjectPtr<UTexture2D>* Found = Cache.Find(BuildingClass))
+		{
+			return Found->Get();
+		}
+		UTexture2D* Icon = nullptr;
+		const FString Name = BuildingClass->GetName();
+		for (const auto& Pair : Fallbacks)
+		{
+			if (Name.StartsWith(Pair[0]))
+			{
+				if (UClass* Descriptor = LoadObject<UClass>(nullptr, Pair[1]))
+				{
+					Icon = UFGItemDescriptor::GetSmallIcon(TSubclassOf<UFGItemDescriptor>(Descriptor));
+				}
+				if (!Icon)
+				{
+					UE_LOG(LogFactoryLink, Warning, TEXT("No fallback icon for %s (%s)"), *Name, Pair[1]);
+				}
+				break;
+			}
+		}
+		Cache.Add(BuildingClass, Icon);
+		return Icon;
+	}
+}
+
 void FFLCatalog::Build(UWorld* World, const FVector& ViewerLocation, FFLSnapshot& Out)
 {
 	const double StartTime = FPlatformTime::Seconds();
@@ -272,6 +314,10 @@ void FFLCatalog::Build(UWorld* World, const FVector& ViewerLocation, FFLSnapshot
 		Group->Title = GetBuildingName(First);
 		const TSubclassOf<UFGItemDescriptor> BuildingDescriptor = First->GetBuiltWithDescriptor();
 		UTexture2D* Icon = BuildingDescriptor ? UFGItemDescriptor::GetSmallIcon(BuildingDescriptor) : nullptr;
+		if (!Icon)
+		{
+			Icon = GetFallbackIcon(First->GetClass());
+		}
 
 		if (Group->Category == EFLCategory::Production)
 		{
@@ -430,6 +476,66 @@ float FFLCatalog::GetRatePerMinute(const AFGBuildable* Building)
 	return -1.f;
 }
 
+namespace
+{
+	/** Once per generator class: every power number it has, to see where modded generators keep their output. */
+	void LogGeneratorOnce(const AFGBuildableGenerator* Generator)
+	{
+		static TSet<const UClass*> Logged;
+		if (!Generator || Logged.Contains(Generator->GetClass()))
+		{
+			return;
+		}
+		Logged.Add(Generator->GetClass());
+
+		const UClass* Native = Generator->GetClass();
+		while (Native && !Native->HasAnyClassFlags(CLASS_Native))
+		{
+			Native = Native->GetSuperClass();
+		}
+		UE_LOG(LogFactoryLink, Log, TEXT("Generator %s (native %s): producing=%d load=%.3f capacity=%.1f"),
+			*Generator->GetClass()->GetName(), Native ? *Native->GetName() : TEXT("?"), Generator->IsProducing() ? 1 : 0,
+			Generator->GetLoadPercentage(), Generator->GetPowerProductionCapacity());
+
+		TInlineComponentArray<UFGPowerInfoComponent*> Infos(const_cast<AFGBuildableGenerator*>(Generator));
+		for (const UFGPowerInfoComponent* Info : Infos)
+		{
+			UE_LOG(LogFactoryLink, Log, TEXT("  power info %s%s: connected=%d base=%.2f dynCap=%.2f demand=%.3f regulated=%.2f consumption=%.2f"),
+				*Info->GetName(), Info == Generator->GetPowerInfo() ? TEXT(" (main)") : TEXT(""), Info->IsConnected() ? 1 : 0,
+				Info->GetBaseProduction(), Info->GetDynamicProductionCapacity(), Info->GetDynamicProductionDemandFactor(),
+				Info->GetRegulatedDynamicProduction(), Info->GetActualConsumption());
+		}
+
+		// Numbers on the class that sound like power (Blueprint variables included).
+		for (TFieldIterator<FProperty> It(Generator->GetClass()); It; ++It)
+		{
+			const FString Name = It->GetName();
+			if (!(Name.Contains(TEXT("Power")) || Name.Contains(TEXT("Load")) || Name.Contains(TEXT("Produc")) || Name.Contains(TEXT("MW"))))
+			{
+				continue;
+			}
+			double Value = 0.0;
+			if (const FFloatProperty* Float = CastField<FFloatProperty>(*It))
+			{
+				Value = Float->GetPropertyValue_InContainer(Generator);
+			}
+			else if (const FDoubleProperty* Double = CastField<FDoubleProperty>(*It))
+			{
+				Value = Double->GetPropertyValue_InContainer(Generator);
+			}
+			else if (const FBoolProperty* Bool = CastField<FBoolProperty>(*It))
+			{
+				Value = Bool->GetPropertyValue_InContainer(Generator) ? 1.0 : 0.0;
+			}
+			else
+			{
+				continue;
+			}
+			UE_LOG(LogFactoryLink, Log, TEXT("  %s.%s = %.3f"), *It->GetOwnerClass()->GetName(), *Name, Value);
+		}
+	}
+}
+
 bool FFLCatalog::GetGeneratorPower(const AFGBuildable* Building, float& OutProduced, float& OutCapacity)
 {
 	const AFGBuildableGenerator* Generator = Cast<AFGBuildableGenerator>(Building);
@@ -437,14 +543,17 @@ bool FFLCatalog::GetGeneratorPower(const AFGBuildable* Building, float& OutProdu
 	{
 		return false;
 	}
+	LogGeneratorOnce(Generator);
 	OutCapacity = Generator->GetPowerProductionCapacity();
-	// The load (0..1) is what the generator's own window shows; the power info's numbers stay 0 for burners.
+	// The load (0..1) is what the generator's own window shows.
 	OutProduced = OutCapacity * FMath::Clamp(Generator->GetLoadPercentage(), 0.f, 1.f);
 	if (OutProduced <= 0.f)
 	{
-		if (const UFGPowerInfoComponent* Power = Generator->GetPowerInfo())
+		// Some modded generators feed the grid through power info components of their own.
+		TInlineComponentArray<UFGPowerInfoComponent*> Infos(const_cast<AFGBuildableGenerator*>(Generator));
+		for (const UFGPowerInfoComponent* Info : Infos)
 		{
-			OutProduced = Power->GetBaseProduction() + Power->GetRegulatedDynamicProduction();
+			OutProduced += Info->GetBaseProduction() + Info->GetRegulatedDynamicProduction();
 		}
 	}
 	return true;
