@@ -64,6 +64,13 @@ struct FFLGroup
 	bool bPausable = false;
 };
 
+/** An item in storage and how many (fluids in m3). */
+struct FFLItemCount
+{
+	UClass* Item = nullptr;
+	float Count = 0.f;
+};
+
 /** What the panel was built from when it opened. */
 struct FFLSnapshot
 {
@@ -94,6 +101,17 @@ public:
 	static float GetRatePerMinute(const AFGBuildable* Building);
 	/** A generator's output and capacity in MW. False for other buildings. */
 	static bool GetGeneratorPower(const AFGBuildable* Building, float& OutProduced, float& OutCapacity);
+	/**
+	 * Adds what a storage building or fluid buffer holds to Totals, and its slots to the slot counts. False for other
+	 * buildings. (On a multiplayer client the game only sends a container's items while someone has it open.)
+	 */
+	static bool AddContents(const AFGBuildable* Building, TMap<UClass*, float>& Totals, int32& InOutUsedSlots, int32& InOutSlots);
+	/** Totals as a list, most first. */
+	static void SortContents(const TMap<UClass*, float>& Totals, TArray<FFLItemCount>& Out);
+	static bool IsFluidItem(UClass* Item);
+	/** The item's name in lower case, for the search box (cached). */
+	static const FString& GetSearchName(UClass* Item);
+
 	/** The value column: output rate, power, storage fill... */
 	static FText GetValueText(const AFGBuildable* Building, EFLCategory Category);
 	/** A station's name, a building tag, or "Constructor #3958" (from the building's saved name, so it doesn't change). */

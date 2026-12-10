@@ -8,6 +8,7 @@
 #include "Brushes/SlateColorBrush.h"
 #include "Brushes/SlateRoundedBoxBrush.h"
 #include "Engine/Texture2D.h"
+#include "Resources/FGItemDescriptor.h"
 #include "Framework/Application/SlateApplication.h"
 #include "GameFramework/Pawn.h"
 #include "GameFramework/PlayerController.h"
@@ -204,6 +205,8 @@ private:
 	void OnGetChildren(FFLRowPtr Row, TArray<FFLRowPtr>& OutChildren);
 	void RefreshFilter();
 	bool IsProblem(const AFGBuildable* Building) const;
+	/** Whether a container holds an item whose name contains the search text. */
+	bool HoldsMatchingItem(const AFGBuildable* Building) const;
 	static FString GroupKey(const FFLGroup& Group);
 
 	TWeakObjectPtr<UFLPanelWidget> Owner;
@@ -221,6 +224,76 @@ private:
 	int32 ShownBuildings = 0;
 };
 
+namespace FLLook
+{
+	constexpr int32 MaxItemsShown = 7;
+	/** Storage groups add up every container's slots, so they update less often than other rows. */
+	constexpr double GroupContentsSeconds = 2.0;
+
+	/** Signature of a contents list, to rebuild its icons only when something changed. */
+	FString ContentsSignature(const TArray<FFLItemCount>& Items, int32 UsedSlots)
+	{
+		FString Signature = FString::FromInt(UsedSlots);
+		for (const FFLItemCount& Entry : Items)
+		{
+			Signature += FString::Printf(TEXT("|%p:%d"), Entry.Item, FMath::RoundToInt(Entry.Count * 10.f));
+		}
+		return Signature;
+	}
+
+	/** Fills Box with the biggest items (icon and amount), and returns the whole list for a tooltip. */
+	FText FillContents(SHorizontalBox& Box, const TArray<FFLItemCount>& Items, SFLPanel& Panel)
+	{
+		Box.ClearChildren();
+		const FStyles& S = Get();
+		TArray<FString> Lines;
+		for (int32 Index = 0; Index < Items.Num(); ++Index)
+		{
+			const FFLItemCount& Entry = Items[Index];
+			const TSubclassOf<UFGItemDescriptor> Item(Entry.Item);
+			const FText Amount = FFLCatalog::IsFluidItem(Entry.Item)
+				? FText::Format(LOCTEXT("FluidAmount", "{0} m³"), FFLCatalog::FormatRate(Entry.Count))
+				: FText::AsNumber(FMath::RoundToInt(Entry.Count));
+			Lines.Add(FString::Printf(TEXT("%s: %s"), *UFGItemDescriptor::GetItemName(Item).ToString(), *Amount.ToString()));
+			if (Index >= MaxItemsShown)
+			{
+				continue;
+			}
+			Box.AddSlot().AutoWidth().VAlign(VAlign_Center).Padding(0.f, 0.f, 12.f, 0.f)
+			[
+				SNew(SHorizontalBox)
+				+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center)
+				[
+					SNew(SBox).WidthOverride(22.f).HeightOverride(22.f)
+					[
+						SNew(SImage).Image(Panel.GetIconBrush(UFGItemDescriptor::GetSmallIcon(Item)))
+					]
+				]
+				+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center).Padding(4.f, 0.f, 0.f, 0.f)
+				[
+					Text(Amount, S.SmallFont, TextColor)
+				]
+			];
+		}
+		if (Items.Num() > MaxItemsShown)
+		{
+			Box.AddSlot().AutoWidth().VAlign(VAlign_Center)
+			[
+				Text(FText::Format(LOCTEXT("MoreItems", "+{0} more"), FText::AsNumber(Items.Num() - MaxItemsShown)), S.SmallFont, Muted)
+			];
+		}
+		if (Items.Num() == 0)
+		{
+			Box.AddSlot().AutoWidth().VAlign(VAlign_Center)
+			[
+				Text(LOCTEXT("Empty", "Empty"), S.SmallFont, Muted)
+			];
+			return FText::GetEmpty();
+		}
+		return FText::FromString(FString::Join(Lines, TEXT("\n")));
+	}
+}
+
 // ---------------------------------------------------------------------------------------------------------------------
 // Group row: "Constructor  Iron Plate  x24 | 20 running, 4 idle | 91% | 274 of 300 / min | [Pause all]"
 
@@ -237,7 +310,8 @@ public:
 		const FLLook::FStyles& S = FLLook::Get();
 		const FFLGroup& Group = *Row->Group;
 		SetCanTick(true);
-		UpdateStats();
+		bStorage = Group.Category == EFLCategory::Storage;
+		const EVisibility NotStorage = bStorage ? EVisibility::Collapsed : EVisibility::Visible;
 
 		STableRow<FFLRowPtr>::Construct(
 			STableRow<FFLRowPtr>::FArguments()
@@ -285,9 +359,29 @@ public:
 							.Text_Lambda([this]() { return CountText; })
 						]
 					]
+					// Storage groups: what all the containers hold together.
 					+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center)
 					[
-						SNew(SBox).WidthOverride(FLLook::StatusWidth)
+						SNew(SBox)
+						.Visibility(bStorage ? EVisibility::Visible : EVisibility::Collapsed)
+						.WidthOverride(FLLook::StatusWidth + FLLook::ProductivityWidth + FLLook::ClockWidth + FLLook::ValueWidth + FLLook::DistanceWidth)
+						.ToolTipText_Lambda([this]() { return ContentsTip; })
+						[
+							SNew(SHorizontalBox)
+							+ SHorizontalBox::Slot().FillWidth(1.f).VAlign(VAlign_Center)
+							[
+								SAssignNew(ContentsBox, SHorizontalBox)
+							]
+							+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center).Padding(8.f, 0.f, 0.f, 0.f)
+							[
+								SNew(STextBlock).Font(S.SmallFont).ColorAndOpacity(FSlateColor(FLLook::Muted))
+								.Text_Lambda([this]() { return ValueText; })
+							]
+						]
+					]
+					+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center)
+					[
+						SNew(SBox).WidthOverride(FLLook::StatusWidth).Visibility(NotStorage)
 						[
 							SNew(STextBlock).Font(S.Font)
 							.Text_Lambda([this]() { return SummaryText; })
@@ -296,7 +390,7 @@ public:
 					]
 					+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center)
 					[
-						SNew(SBox).WidthOverride(FLLook::ProductivityWidth)
+						SNew(SBox).WidthOverride(FLLook::ProductivityWidth).Visibility(NotStorage)
 						[
 							SNew(STextBlock).Font(S.Font).ColorAndOpacity(FSlateColor(FLLook::TextColor))
 							.Text_Lambda([this]() { return ProductivityText; })
@@ -304,11 +398,11 @@ public:
 					]
 					+ SHorizontalBox::Slot().AutoWidth()
 					[
-						SNew(SSpacer).Size(FVector2D(FLLook::ClockWidth, 1.f))
+						SNew(SSpacer).Size(FVector2D(FLLook::ClockWidth, 1.f)).Visibility(NotStorage)
 					]
 					+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center)
 					[
-						SNew(SBox).WidthOverride(FLLook::ValueWidth + FLLook::DistanceWidth)
+						SNew(SBox).WidthOverride(FLLook::ValueWidth + FLLook::DistanceWidth).Visibility(NotStorage)
 						[
 							SNew(STextBlock).Font(S.Font).ColorAndOpacity(FSlateColor(FLLook::TextColor))
 							.Text_Lambda([this]() { return ValueText; })
@@ -340,6 +434,7 @@ public:
 				]
 			],
 			OwnerTable);
+		UpdateStats();
 	}
 
 	virtual void Tick(const FGeometry& AllottedGeometry, const double InCurrentTime, const float InDeltaTime) override
@@ -367,8 +462,49 @@ public:
 
 private:
 	/** Counts the group's buildings by state. Runs twice a second, only for groups on screen. */
+	/** Adds up what all the group's containers hold. Every 2 seconds, only for storage groups on screen. */
+	void UpdateContents()
+	{
+		const double Now = FPlatformTime::Seconds();
+		if (Now < NextContentsUpdate)
+		{
+			return;
+		}
+		NextContentsUpdate = Now + FLLook::GroupContentsSeconds;
+
+		TMap<UClass*, float> Totals;
+		int32 Used = 0, Slots = 0, Alive = 0;
+		for (const TWeakObjectPtr<AFGBuildable>& Member : Row->Group->Members)
+		{
+			if (const AFGBuildable* Building = Member.Get())
+			{
+				++Alive;
+				FFLCatalog::AddContents(Building, Totals, Used, Slots);
+			}
+		}
+		TArray<FFLItemCount> Items;
+		FFLCatalog::SortContents(Totals, Items);
+		CountText = FText::Format(LOCTEXT("GroupCount", "x{0}"), FText::AsNumber(Alive));
+		ValueText = Slots > 0
+			? FText::Format(LOCTEXT("GroupSlots", "{0} / {1} slots"), FText::AsNumber(Used), FText::AsNumber(Slots))
+			: FText::GetEmpty();
+
+		const FString Signature = FLLook::ContentsSignature(Items, Used);
+		const TSharedPtr<SFLPanel> PanelPtr = Panel.Pin();
+		if (Signature != ContentsSignature && ContentsBox.IsValid() && PanelPtr.IsValid())
+		{
+			ContentsSignature = Signature;
+			ContentsTip = FLLook::FillContents(*ContentsBox, Items, *PanelPtr);
+		}
+	}
+
 	void UpdateStats()
 	{
+		if (bStorage)
+		{
+			UpdateContents();
+			return;
+		}
 		const FFLGroup& Group = *Row->Group;
 		int32 Alive = 0;
 		int32 Counts[(int32)EFLStatus::None + 1] = {};
@@ -463,6 +599,12 @@ private:
 	FLinearColor SummaryColor = FLLook::Muted;
 	bool bAllPaused = false;
 	double NextUpdate = 0.0;
+
+	bool bStorage = false;
+	TSharedPtr<SHorizontalBox> ContentsBox;
+	FString ContentsSignature;
+	FText ContentsTip;
+	double NextContentsUpdate = 0.0;
 };
 
 // ---------------------------------------------------------------------------------------------------------------------
@@ -480,7 +622,8 @@ public:
 		Panel = InPanel;
 		const FLLook::FStyles& S = FLLook::Get();
 		SetCanTick(true);
-		UpdateStats();
+		bStorage = Row->Group->Category == EFLCategory::Storage;
+		const EVisibility NotStorage = bStorage ? EVisibility::Collapsed : EVisibility::Visible;
 
 		auto MakeButton = [&S](const FText& Label, const FText& Tip, TFunction<void()> Action, TAttribute<FText> DynamicLabel = TAttribute<FText>())
 		{
@@ -590,9 +733,29 @@ public:
 							PanelPtr->Rename(Row->Machine.Get(), Name);
 						})
 					]
+					// Storage: what the container holds.
 					+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center)
 					[
-						SNew(SBox).WidthOverride(FLLook::StatusWidth)
+						SNew(SBox)
+						.Visibility(bStorage ? EVisibility::Visible : EVisibility::Collapsed)
+						.WidthOverride(FLLook::StatusWidth + FLLook::ProductivityWidth + FLLook::ClockWidth + FLLook::ValueWidth)
+						.ToolTipText_Lambda([this]() { return ContentsTip; })
+						[
+							SNew(SHorizontalBox)
+							+ SHorizontalBox::Slot().FillWidth(1.f).VAlign(VAlign_Center)
+							[
+								SAssignNew(ContentsBox, SHorizontalBox)
+							]
+							+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center).Padding(8.f, 0.f, 0.f, 0.f)
+							[
+								SNew(STextBlock).Font(S.SmallFont).ColorAndOpacity(FSlateColor(FLLook::Muted))
+								.Text_Lambda([this]() { return ValueText; })
+							]
+						]
+					]
+					+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center)
+					[
+						SNew(SBox).WidthOverride(FLLook::StatusWidth).Visibility(NotStorage)
 						[
 							SNew(STextBlock).Font(S.Font)
 							.Text_Lambda([this]() { return FFLCatalog::GetStatusText(Status); })
@@ -601,7 +764,7 @@ public:
 					]
 					+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center)
 					[
-						SNew(SBox).WidthOverride(FLLook::ProductivityWidth)
+						SNew(SBox).WidthOverride(FLLook::ProductivityWidth).Visibility(NotStorage)
 						[
 							SNew(STextBlock).Font(S.Font).ColorAndOpacity(FSlateColor(FLLook::TextColor))
 							.Text_Lambda([this]() { return ProductivityText; })
@@ -609,7 +772,7 @@ public:
 					]
 					+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center)
 					[
-						SNew(SBox).WidthOverride(FLLook::ClockWidth)
+						SNew(SBox).WidthOverride(FLLook::ClockWidth).Visibility(NotStorage)
 						[
 							SNew(STextBlock).Font(S.Font).ColorAndOpacity(FSlateColor(FLLook::Muted))
 							.Text_Lambda([this]() { return ClockText; })
@@ -617,7 +780,7 @@ public:
 					]
 					+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center)
 					[
-						SNew(SBox).WidthOverride(FLLook::ValueWidth)
+						SNew(SBox).WidthOverride(FLLook::ValueWidth).Visibility(NotStorage)
 						[
 							SNew(STextBlock).Font(S.Font).ColorAndOpacity(FSlateColor(FLLook::TextColor))
 							.Text_Lambda([this]() { return ValueText; })
@@ -641,6 +804,7 @@ public:
 				]
 			],
 			OwnerTable);
+		UpdateStats();
 	}
 
 	virtual void Tick(const FGeometry& AllottedGeometry, const double InCurrentTime, const float InDeltaTime) override
@@ -669,9 +833,24 @@ private:
 		ProductivityText = FLLook::FormatPercent(FFLCatalog::GetProductivity(Building));
 		ClockText = FLLook::FormatPercent(FFLCatalog::GetClockSpeed(Building));
 		ValueText = FFLCatalog::GetValueText(Building, Row->Group->Category);
-		if (const TSharedPtr<SFLPanel> PanelPtr = Panel.Pin())
+		const TSharedPtr<SFLPanel> PanelPtr = Panel.Pin();
+		if (PanelPtr.IsValid())
 		{
 			DistanceText = FLLook::FormatDistance(FVector::Dist(PanelPtr->GetViewerLocation(), Building->GetActorLocation()));
+		}
+		if (bStorage && ContentsBox.IsValid() && PanelPtr.IsValid())
+		{
+			TMap<UClass*, float> Totals;
+			int32 Used = 0, Slots = 0;
+			FFLCatalog::AddContents(Building, Totals, Used, Slots);
+			TArray<FFLItemCount> Items;
+			FFLCatalog::SortContents(Totals, Items);
+			const FString Signature = FLLook::ContentsSignature(Items, Used);
+			if (Signature != ContentsSignature)
+			{
+				ContentsSignature = Signature;
+				ContentsTip = FLLook::FillContents(*ContentsBox, Items, *PanelPtr);
+			}
 		}
 	}
 
@@ -681,6 +860,11 @@ private:
 	EFLStatus Status = EFLStatus::None;
 	FText ProductivityText, ClockText, ValueText, DistanceText;
 	double NextUpdate = 0.0;
+
+	bool bStorage = false;
+	TSharedPtr<SHorizontalBox> ContentsBox;
+	FString ContentsSignature;
+	FText ContentsTip;
 };
 
 // ---------------------------------------------------------------------------------------------------------------------
@@ -806,7 +990,7 @@ TSharedRef<SWidget> SFLPanel::MakeHeader()
 					SAssignNew(SearchBox, SEditableTextBox)
 					.Style(&S.Search)
 					.ForegroundColor(FSlateColor(FLLook::TextColor))
-					.HintText(LOCTEXT("SearchHint", "Search machines, recipes, items, names..."))
+					.HintText(LOCTEXT("SearchHint", "Search machines, recipes, names, stored items..."))
 					.OnTextChanged_Lambda([this](const FText& NewText)
 					{
 						SearchText = NewText.ToString().TrimStartAndEnd().ToLower();
@@ -1034,6 +1218,24 @@ void SFLPanel::SetSnapshot(const TSharedRef<FFLSnapshot>& InSnapshot)
 	RefreshFilter();
 }
 
+bool SFLPanel::HoldsMatchingItem(const AFGBuildable* Building) const
+{
+	TMap<UClass*, float> Totals;
+	int32 Used = 0, Slots = 0;
+	if (!FFLCatalog::AddContents(Building, Totals, Used, Slots))
+	{
+		return false;
+	}
+	for (const TPair<UClass*, float>& Pair : Totals)
+	{
+		if (FFLCatalog::GetSearchName(Pair.Key).Contains(SearchText))
+		{
+			return true;
+		}
+	}
+	return false;
+}
+
 bool SFLPanel::IsProblem(const AFGBuildable* Building) const
 {
 	const EFLStatus Status = FFLCatalog::GetStatus(Building);
@@ -1090,7 +1292,7 @@ void SFLPanel::RefreshFilter()
 				{
 					Probe.Machine = Member;
 					Probe.DefaultName.Reset();
-					if (!GetMachineName(Probe).ToLower().Contains(SearchText))
+					if (!GetMachineName(Probe).ToLower().Contains(SearchText) && !HoldsMatchingItem(Building))
 					{
 						continue;
 					}
@@ -1101,6 +1303,11 @@ void SFLPanel::RefreshFilter()
 			{
 				continue;
 			}
+		}
+		// Found by a name or a stored item: open the group to show which ones.
+		if (!bGroupMatches && Tree.IsValid())
+		{
+			Tree->SetItemExpansion(Row, true);
 		}
 		ShownBuildings += Row->FilteredMembers.Num();
 		RootRows.Add(Row);

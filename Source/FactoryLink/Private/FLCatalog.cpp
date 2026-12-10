@@ -437,6 +437,81 @@ bool FFLCatalog::GetGeneratorPower(const AFGBuildable* Building, float& OutProdu
 	return true;
 }
 
+bool FFLCatalog::AddContents(const AFGBuildable* Building, TMap<UClass*, float>& Totals, int32& InOutUsedSlots, int32& InOutSlots)
+{
+	if (const AFGBuildablePipeReservoir* Reservoir = Cast<AFGBuildablePipeReservoir>(Building))
+	{
+		const TSubclassOf<UFGItemDescriptor> Fluid = Reservoir->GetFluidDescriptor();
+		const float Content = Reservoir->GetFluidContent();
+		if (Fluid && Content > 0.01f)
+		{
+			Totals.FindOrAdd(Fluid.Get()) += Content;
+		}
+		return true;
+	}
+	const AFGBuildableStorage* Storage = Cast<AFGBuildableStorage>(Building);
+	if (!Storage)
+	{
+		return false;
+	}
+	const UFGInventoryComponent* Inventory = const_cast<AFGBuildableStorage*>(Storage)->GetStorageInventory();
+	if (!Inventory)
+	{
+		return true;
+	}
+	const int32 Size = Inventory->GetSizeLinear();
+	InOutSlots += Size;
+	for (int32 Index = 0; Index < Size; ++Index)
+	{
+		FInventoryStack Stack;
+		if (Inventory->IsIndexEmpty(Index) || !Inventory->GetStackFromIndex(Index, Stack))
+		{
+			continue;
+		}
+		++InOutUsedSlots;
+		if (UClass* Item = Stack.Item.GetItemClass())
+		{
+			float Amount = (float)Stack.NumItems;
+			if (IsFluidItem(Item))
+			{
+				Amount /= 1000.f;
+			}
+			Totals.FindOrAdd(Item) += Amount;
+		}
+	}
+	return true;
+}
+
+void FFLCatalog::SortContents(const TMap<UClass*, float>& Totals, TArray<FFLItemCount>& Out)
+{
+	Out.Reset(Totals.Num());
+	for (const TPair<UClass*, float>& Pair : Totals)
+	{
+		Out.Add({ Pair.Key, Pair.Value });
+	}
+	Out.Sort([](const FFLItemCount& A, const FFLItemCount& B) { return A.Count > B.Count; });
+}
+
+bool FFLCatalog::IsFluidItem(UClass* Item)
+{
+	return Item && Item->IsChildOf(UFGItemDescriptor::StaticClass()) && IsFluid(TSubclassOf<UFGItemDescriptor>(Item));
+}
+
+const FString& FFLCatalog::GetSearchName(UClass* Item)
+{
+	static TMap<FObjectKey, FString> Cache;
+	if (const FString* Found = Cache.Find(Item))
+	{
+		return *Found;
+	}
+	FString Name;
+	if (Item && Item->IsChildOf(UFGItemDescriptor::StaticClass()))
+	{
+		Name = UFGItemDescriptor::GetItemName(TSubclassOf<UFGItemDescriptor>(Item)).ToString().ToLower();
+	}
+	return Cache.Add(Item, Name);
+}
+
 FText FFLCatalog::GetValueText(const AFGBuildable* Building, EFLCategory Category)
 {
 	if (!Building)
