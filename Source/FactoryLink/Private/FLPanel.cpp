@@ -1169,17 +1169,8 @@ TSharedRef<SWidget> SFLPanel::MakeTabs()
 	for (int32 Index = 0; Index < (int32)EFLCategory::Count; ++Index)
 	{
 		const EFLCategory TabCategory = (EFLCategory)Index;
-		Box->AddSlot().AutoWidth()
+		Box->AddSlot().AutoWidth().Padding(0.f, 0.f, 6.f, 0.f)
 		[
-			SNew(SBox)
-			.Padding(0.f, 0.f, 6.f, 0.f)
-			// Tabs with nothing in them are hidden (All always shows, and so does the open tab).
-			.Visibility_Lambda([this, TabCategory]()
-			{
-				const bool bEmpty = Snapshot.IsValid() && Snapshot->CountByCategory[(int32)TabCategory] == 0;
-				return bEmpty && TabCategory != EFLCategory::All && TabCategory != Category ? EVisibility::Collapsed : EVisibility::Visible;
-			})
-			[
 			SNew(SButton)
 			.ButtonStyle(&S.Tab)
 			.ButtonColorAndOpacity_Lambda([this, TabCategory]()
@@ -1203,7 +1194,6 @@ TSharedRef<SWidget> SFLPanel::MakeTabs()
 					const int32 Count = Snapshot.IsValid() ? Snapshot->CountByCategory[(int32)TabCategory] : 0;
 					return FText::Format(LOCTEXT("TabLabel", "{0}  {1}"), FFLCatalog::GetCategoryName(TabCategory), FText::AsNumber(Count));
 				})
-			]
 			]
 		];
 	}
