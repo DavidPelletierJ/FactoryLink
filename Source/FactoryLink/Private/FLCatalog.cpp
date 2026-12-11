@@ -124,6 +124,11 @@ FFLCatalog::FClassInfo FFLCatalog::Classify(UClass* Class)
 		Info.Special = EFLSpecial::Shop;
 		Info.Category = EFLCategory::Other;
 	}
+	else if (Class->IsChildOf(AFGBuildableResourceSink::StaticClass()))
+	{
+		Info.Special = EFLSpecial::Sink;
+		Info.Category = EFLCategory::Other;
+	}
 	else if (Class->IsChildOf(AFGBuildableSpaceElevator::StaticClass()))
 	{
 		Info.Special = EFLSpecial::SpaceElevator;
@@ -167,8 +172,7 @@ FFLCatalog::FClassInfo FFLCatalog::Classify(UClass* Class)
 	}
 	else if (Class->IsChildOf(AFGBuildableTrainPlatform::StaticClass())
 		|| Class->IsChildOf(AFGBuildableDroneStation::StaticClass())
-		|| Class->IsChildOf(AFGBuildableDockingStation::StaticClass())
-		|| Class->IsChildOf(AFGBuildableResourceSink::StaticClass()))
+		|| Class->IsChildOf(AFGBuildableDockingStation::StaticClass()))
 	{
 		Info.Category = EFLCategory::Logistics;
 	}
@@ -833,6 +837,7 @@ FText FFLCatalog::GetSpecialName(EFLSpecial Special)
 	case EFLSpecial::Hub: return LOCTEXT("SpecialHub", "HUB");
 	case EFLSpecial::Mam: return LOCTEXT("SpecialMam", "MAM");
 	case EFLSpecial::Shop: return LOCTEXT("SpecialShop", "AWESOME Shop");
+	case EFLSpecial::Sink: return LOCTEXT("SpecialSink", "AWESOME Sink");
 	case EFLSpecial::SpaceElevator: return LOCTEXT("SpecialElevator", "Space Elevator");
 	case EFLSpecial::CraftBench: return LOCTEXT("SpecialBench", "Craft Bench");
 	case EFLSpecial::Workshop: return LOCTEXT("SpecialWorkshop", "Equipment Workshop");

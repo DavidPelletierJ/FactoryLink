@@ -25,6 +25,7 @@ enum class EFLSpecial : uint8
 	Hub,
 	Mam,
 	Shop,
+	Sink,
 	SpaceElevator,
 	CraftBench,
 	Workshop,
