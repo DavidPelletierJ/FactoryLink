@@ -6,7 +6,7 @@ Built to stay smooth on huge saves: on a factory with 13,000+ buildables the lis
 
 ## What it does
 
-- **One list for everything.** Tabs for All, Production, Extraction, Power, Storage, Stations and Other. Machines are grouped by type and recipe ("Constructor – Iron Plate x24"), and each group shows how many are running, idle, paused or without power, plus its total output.
+- **One list for everything.** Tabs for All, Production, Extraction, Power, Storage, Stations (train, truck and drone stations, AWESOME Sinks) and Other. Machines are grouped by type and recipe ("Constructor – Iron Plate x24"), and each group shows how many are running, idle, paused or without power, plus its total output.
 - **Live numbers.**
   - **Production and extraction:** output per minute.
   - **Generators:** MW produced out of their capacity, with "No demand" when the grid takes nothing from them.
@@ -45,6 +45,7 @@ Built to stay smooth on huge saves: on a factory with 13,000+ buildables the lis
 
 ## Changelog
 
+- **1.0.1:** AWESOME Sinks are listed (Stations tab), showing whether each one is taking in items.
 - **1.0.0:** First release.
 
 ## License
