@@ -178,8 +178,9 @@ FFLCatalog::FClassInfo FFLCatalog::Classify(UClass* Class)
 		Info.Category = EFLCategory::Other;
 	}
 
-	// Only buildings with a window to open are listed.
-	if (Info.Category != EFLCategory::Count && Info.Special == EFLSpecial::None && !HasInteractWidget(Class))
+	// Only buildings with a window to open are listed, and AWESOME Sinks (no window, but worth seeing).
+	if (Info.Category != EFLCategory::Count && Info.Special == EFLSpecial::None && !HasInteractWidget(Class)
+		&& !Class->IsChildOf(AFGBuildableResourceSink::StaticClass()))
 	{
 		Info.Category = EFLCategory::Count;
 	}
@@ -358,6 +359,7 @@ void FFLCatalog::Build(UWorld* World, const FVector& ViewerLocation, FFLSnapshot
 			Group->bPausable = First->IsA<AFGBuildableGenerator>();
 		}
 
+		Group->bHasWindow = !First->IsA<AFGBuildableResourceSink>() || HasInteractWidget(First->GetClass());
 		Group->Icon = Icon;
 		Group->SearchText = (Group->Title.ToString() + TEXT(" ") + Group->Detail.ToString()).ToLower();
 	}
@@ -399,7 +401,8 @@ EFLStatus FFLCatalog::GetStatus(const AFGBuildable* Building)
 	}
 	const AFGBuildableFactory* Factory = Cast<AFGBuildableFactory>(Building);
 	const bool bProduces = Factory && (Building->IsA<AFGBuildableManufacturer>()
-		|| Building->IsA<AFGBuildableResourceExtractorBase>() || Building->IsA<AFGBuildableGenerator>());
+		|| Building->IsA<AFGBuildableResourceExtractorBase>() || Building->IsA<AFGBuildableGenerator>()
+		|| Building->IsA<AFGBuildableResourceSink>());
 	if (!bProduces)
 	{
 		return EFLStatus::None;

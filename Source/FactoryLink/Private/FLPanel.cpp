@@ -727,16 +727,20 @@ public:
 		};
 
 		TSharedRef<SHorizontalBox> Actions = SNew(SHorizontalBox);
-		Actions->AddSlot().AutoWidth().Padding(2.f, 0.f)
-		[
-			MakeButton(LOCTEXT("Open", "Open"), LOCTEXT("OpenTip", "Open this building's window from here"), [this]()
-			{
-				if (const TSharedPtr<SFLPanel> PanelPtr = Panel.Pin())
+		// The AWESOME Sink has no window: no Open button.
+		if (Row->Group->bHasWindow)
+		{
+			Actions->AddSlot().AutoWidth().Padding(2.f, 0.f)
+			[
+				MakeButton(LOCTEXT("Open", "Open"), LOCTEXT("OpenTip", "Open this building's window from here"), [this]()
 				{
-					PanelPtr->OpenWindow(Row->Machine.Get());
-				}
-			})
-		];
+					if (const TSharedPtr<SFLPanel> PanelPtr = Panel.Pin())
+					{
+						PanelPtr->OpenWindow(Row->Machine.Get());
+					}
+				})
+			];
+		}
 		Actions->AddSlot().AutoWidth().Padding(2.f, 0.f)
 		[
 			MakeButton(LOCTEXT("GoTo", "Go to"), LOCTEXT("GoToTip", "Teleport next to this building"), [this]()

@@ -69,6 +69,8 @@ struct FFLGroup
 	TArray<TWeakObjectPtr<AFGBuildable>> Members;
 	/** Whether the buildings can be paused (production, extraction, generators). */
 	bool bPausable = false;
+	/** Whether its buildings have a window to open (the AWESOME Sink has none). */
+	bool bHasWindow = true;
 };
 
 /** An item in storage and how many (fluids in m3). */
