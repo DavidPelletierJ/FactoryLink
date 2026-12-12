@@ -70,7 +70,7 @@ struct FFLGroup
 	TArray<TWeakObjectPtr<AFGBuildable>> Members;
 	/** Whether the buildings can be paused (production, extraction, generators). */
 	bool bPausable = false;
-	/** Whether its buildings have a window to open (the AWESOME Sink has none). */
+	/** Whether its buildings have a window to open. */
 	bool bHasWindow = true;
 };
 
@@ -133,6 +133,8 @@ public:
 	static FLinearColor GetStatusColor(EFLStatus Status);
 	static FText GetCategoryName(EFLCategory Category);
 	static FText GetSpecialName(EFLSpecial Special);
+	/** The building's own game icon for its shortcut button, also when none is built. */
+	static UTexture2D* GetSpecialIcon(EFLSpecial Special);
 
 	/** "1,234" or "12.5" */
 	static FText FormatRate(float Value);

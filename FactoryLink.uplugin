@@ -1,8 +1,8 @@
 {
 	"FileVersion": 3,
 	"Version": 1,
-	"VersionName": "1.0.1",
-	"SemVersion": "1.0.1",
+	"VersionName": "1.0.2",
+	"SemVersion": "1.0.2",
 	"GameVersion": ">=520140",
 	"FriendlyName": "Factory Link",
 	"Description": "A fast remote control for your whole factory: every machine and container in one list with live numbers and storage contents. Open any building from anywhere, teleport to it, rename it or pause it.",

@@ -727,7 +727,7 @@ public:
 		};
 
 		TSharedRef<SHorizontalBox> Actions = SNew(SHorizontalBox);
-		// The AWESOME Sink has no window: no Open button.
+		// No Open button for buildings without a window.
 		if (Row->Group->bHasWindow)
 		{
 			Actions->AddSlot().AutoWidth().Padding(2.f, 0.f)
@@ -1155,7 +1155,18 @@ TSharedRef<SWidget> SFLPanel::MakeShortcuts()
 				return FReply::Handled();
 			})
 			[
-				FLLook::Text(FFLCatalog::GetSpecialName(Special), S.Font, FLLook::TextColor)
+				SNew(SHorizontalBox)
+				+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center).Padding(0.f, 0.f, 6.f, 0.f)
+				[
+					SNew(SBox).WidthOverride(24.f).HeightOverride(24.f)
+					[
+						SNew(SImage).Image(GetIconBrush(FFLCatalog::GetSpecialIcon(Special)))
+					]
+				]
+				+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center)
+				[
+					FLLook::Text(FFLCatalog::GetSpecialName(Special), S.Font, FLLook::TextColor)
+				]
 			]
 		];
 	}

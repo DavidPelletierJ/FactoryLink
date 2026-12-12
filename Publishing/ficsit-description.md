@@ -45,6 +45,7 @@ Built to stay smooth on huge saves: on a factory with 13,000+ buildables the lis
 
 ## Changelog
 
+- **1.0.2:** The buttons in the Open row show the icon of their building.
 - **1.0.1:** AWESOME Sink shortcut in the Open row; sinks are listed under Other with the HUB, MAM and Shop.
 - **1.0.0:** First release.
 

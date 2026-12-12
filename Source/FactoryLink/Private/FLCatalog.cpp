@@ -209,7 +209,9 @@ namespace
 			{ TEXT("Build_HubTerminal"), TEXT("/Game/FactoryGame/Buildable/Factory/TradingPost/Desc_TradingPost.Desc_TradingPost_C") },
 		};
 		static TMap<const UClass*, TWeakObjectPtr<UTexture2D>> Cache;
-		if (const TWeakObjectPtr<UTexture2D>* Found = Cache.Find(BuildingClass))
+		// The icon can be unloaded with the world it was used in: look it up again then.
+		const TWeakObjectPtr<UTexture2D>* Found = Cache.Find(BuildingClass);
+		if (Found && Found->IsValid())
 		{
 			return Found->Get();
 		}
@@ -828,6 +830,29 @@ FText FFLCatalog::GetCategoryName(EFLCategory Category)
 	case EFLCategory::Other: return LOCTEXT("CatOther", "Other");
 	default: return FText::GetEmpty();
 	}
+}
+
+UTexture2D* FFLCatalog::GetSpecialIcon(EFLSpecial Special)
+{
+	const TCHAR* Path = nullptr;
+	switch (Special)
+	{
+	case EFLSpecial::Hub: Path = TEXT("/Game/FactoryGame/Buildable/Factory/TradingPost/Desc_TradingPost.Desc_TradingPost_C"); break;
+	case EFLSpecial::Mam: Path = TEXT("/Game/FactoryGame/Buildable/Factory/Mam/Desc_Mam.Desc_Mam_C"); break;
+	case EFLSpecial::Shop: Path = TEXT("/Game/FactoryGame/Buildable/Factory/ResourceSinkShop/Desc_ResourceSinkShop.Desc_ResourceSinkShop_C"); break;
+	case EFLSpecial::Sink: Path = TEXT("/Game/FactoryGame/Buildable/Factory/ResourceSink/Desc_ResourceSink.Desc_ResourceSink_C"); break;
+	case EFLSpecial::SpaceElevator: Path = TEXT("/Game/FactoryGame/Buildable/Factory/SpaceElevator/Desc_SpaceElevator.Desc_SpaceElevator_C"); break;
+	case EFLSpecial::CraftBench: Path = TEXT("/Game/FactoryGame/Buildable/Factory/WorkBench/Desc_WorkBench.Desc_WorkBench_C"); break;
+	case EFLSpecial::Workshop: Path = TEXT("/Game/FactoryGame/Buildable/Factory/Workshop/Desc_Workshop.Desc_Workshop_C"); break;
+	default: return nullptr;
+	}
+	UClass* Descriptor = LoadObject<UClass>(nullptr, Path);
+	UTexture2D* Icon = Descriptor ? UFGItemDescriptor::GetSmallIcon(TSubclassOf<UFGItemDescriptor>(Descriptor)) : nullptr;
+	if (!Icon)
+	{
+		UE_LOG(LogFactoryLink, Warning, TEXT("No shortcut icon at %s"), Path);
+	}
+	return Icon;
 }
 
 FText FFLCatalog::GetSpecialName(EFLSpecial Special)
